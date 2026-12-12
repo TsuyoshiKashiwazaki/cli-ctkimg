@@ -1,0 +1,12 @@
+/.build/
+/dist/
+/preview/
+__pycache__/
+*.py[cod]
+*.tmp
+*.log
+.env
+.env.*
+.DS_Store
+.vscode/
+.idea/

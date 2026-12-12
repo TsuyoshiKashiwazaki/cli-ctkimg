@@ -1,0 +1,1 @@
+All source packages and binary development packages are from the Ubuntu 24.04 noble, noble-updates or noble-security archives. Exact source versions are pinned in tools/prepare-codecs.sh; the matching Debian/Ubuntu copyright files are alongside this notice.
