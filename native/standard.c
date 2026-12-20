@@ -32,8 +32,8 @@ static int png_subset(FILE *f,char e[256]) {
                 return fail(e,"PNG with non-sRGB chromaticities is not supported");
             n=0;
         }
-        if(!memcmp(t,"iCCP",4)||!memcmp(t,"eXIf",4)||!memcmp(t,"cICP",4)||!memcmp(t,"mDCV",4)||!memcmp(t,"cLLI",4))
-            return fail(e,"PNG with ICC, EXIF, or HDR metadata is not supported");
+        if(!memcmp(t,"iCCP",4)||!memcmp(t,"cICP",4)||!memcmp(t,"mDCV",4)||!memcmp(t,"cLLI",4))
+            return fail(e,"PNG with ICC or HDR metadata is not supported");
         if(!memcmp(t,"IEND",4)) return n==0 && fread(hdr,1,4,f)==4 && fgetc(f)==EOF && fseek(f,0,SEEK_SET)==0 ? 1 : fail(e,"Invalid PNG end");
         if(fseek(f,(long)n+4,SEEK_CUR)) break;
     }

@@ -19,7 +19,6 @@ static int avif_failure(char err[256], const char *where, avifResult r) {
 static int supported(const avifImage *image, char err[256]) {
     if (image->depth != 8) return fail(err, "AVIF: only 8-bit images are supported");
     if (image->icc.size) return fail(err, "AVIF: ICC color profiles are not supported");
-    if (image->exif.size || image->xmp.size) return fail(err, "AVIF: EXIF/XMP metadata cannot be preserved");
     if (image->transformFlags != AVIF_TRANSFORM_NONE) return fail(err, "AVIF: image transforms cannot be preserved");
     if (image->colorPrimaries != AVIF_COLOR_PRIMARIES_BT709 ||
         image->transferCharacteristics != AVIF_TRANSFER_CHARACTERISTICS_SRGB)
@@ -121,6 +120,11 @@ int avif_read(const char *path, Img *out, char err[256]) {
     r = avifDecoderNextImage(decoder);
     if (r != AVIF_RESULT_OK) { avif_failure(err, "AVIF: decoding image", r); goto done; }
     if (!supported(decoder->image, err)) goto done;
+    if (decoder->image->exif.size > CTK_MAX_META || decoder->image->xmp.size > CTK_MAX_META ||
+        !ctk_meta_set(CTK_META_EXIF, decoder->image->exif.data, decoder->image->exif.size) ||
+        !ctk_meta_set(CTK_META_XMP, decoder->image->xmp.data, decoder->image->xmp.size)) {
+        fail(err, "AVIF: embedded metadata is too large"); goto done;
+    }
     if (!img_alloc(&result, decoder->image->width, decoder->image->height)) {
         fail(err, "AVIF: unable to allocate image"); goto done;
     }
@@ -168,6 +172,21 @@ int avif_write(const char *path, const Img *im, int quality, char err[256]) {
     rgb.rowBytes = im->w * 4;
     r = avifImageRGBToYUV(image, &rgb);
     if (r != AVIF_RESULT_OK) { avif_failure(err, "AVIF: converting pixels", r); goto done; }
+    {
+        size_t exif_size, xmp_size;
+        const uint8_t *exif = ctk_meta_get(CTK_META_EXIF, &exif_size);
+        const uint8_t *xmp = ctk_meta_get(CTK_META_XMP, &xmp_size);
+        if (exif_size) {
+            r = avifImageSetMetadataExif(image, exif, exif_size);
+            if (r != AVIF_RESULT_OK) { avif_failure(err, "AVIF: storing EXIF", r); goto done; }
+            /* The pixels are written upright; no transform may be derived from the EXIF data. */
+            image->transformFlags = AVIF_TRANSFORM_NONE;
+        }
+        if (xmp_size) {
+            r = avifImageSetMetadataXMP(image, xmp, xmp_size);
+            if (r != AVIF_RESULT_OK) { avif_failure(err, "AVIF: storing XMP", r); goto done; }
+        }
+    }
     encoder->codecChoice = AVIF_CODEC_CHOICE_AOM;
     encoder->maxThreads = 1;
     encoder->speed = 6;

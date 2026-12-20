@@ -24,7 +24,7 @@ $(OBJ)/%.o: native/%.c $(wildcard native/*.h)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 $(OBJ)/libctk.a: $(OBJECTS)
 	$(AR) rcs $@ $^
-$(BIN): src/main.rs $(OBJ)/libctk.a Makefile $(foreach lib,$(CODECS),$(LIB)/lib$(lib).a)
+$(BIN): src/main.rs src/meta.rs $(OBJ)/libctk.a Makefile $(foreach lib,$(CODECS),$(LIB)/lib$(lib).a)
 	@mkdir -p $(dir $@)
 	$(RUSTC) --edition=2021 --crate-name ctkimg -C opt-level=3 -C panic=abort -C strip=symbols -C target-feature=+crt-static $(RUSTFLAGS) $< -L native=$(OBJ) -L native=$(LIB) -l static=ctk $(foreach lib,$(CODECS),-l static=$(lib)) -C link-arg=-lm -C link-arg=-lpthread -C link-arg=-lstdc++ -o $@.new
 	@if readelf -d $@.new | grep -q NEEDED || readelf -l $@.new | grep -q INTERP; then printf 'Not a standalone binary\n' >&2; exit 1; fi

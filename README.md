@@ -1,13 +1,13 @@
 # ctkimg
 
-[![Version 1.0.0](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases/tag/v1.0.0)
+[![Version 1.0.1](https://img.shields.io/badge/version-1.0.1-blue.svg)](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases/tag/v1.0.1)
 [![動作確認済み：Linux x64・Windows x64](https://img.shields.io/badge/tested-Linux_x64_%7C_Windows_x64-22863a.svg)](#ダウンロード)
 [![ビルドのみ：macOS arm64](https://img.shields.io/badge/build_only-macOS_arm64-8250df.svg)](#ダウンロード)
 [![出力形式：WebP・AVIF・JPEG 2000・JPEG XR・PNG](https://img.shields.io/badge/output-WebP_%7C_AVIF_%7C_JPEG_2000_%7C_JPEG_XR_%7C_PNG-0969da.svg)](#対応形式)
 
 **[ダウンロード](#ダウンロード)｜[マニュアル](https://tsuyoshikashiwazaki.github.io/wp-plugin-kashiwazaki-seo-next-gen-images/ctkimg.html)｜[リリース一覧](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases)｜[ライセンス](#使用ライブラリとライセンス)**
 
-ctkimg は、JPEG や PNG を **WebP・AVIF・JPEG 2000・JPEG XR** に変換するコマンドラインツールです。4 形式の相互変換と PNG への書き出しにも対応しています。元画像はそのまま残し、出力先に同名のファイルがあれば上書きせずに終了します。
+ctkimg は、JPEG や PNG を **WebP・AVIF・JPEG 2000・JPEG XR** に変換するコマンドラインツールです。4 形式の相互変換と PNG への書き出しにも対応しています。元画像に入っている撮影日時・位置情報・撮影者・著作権表示などの情報（EXIF・XMP）は、変換後の画像に引き継ぎます。元画像はそのまま残し、出力先に同名のファイルがあれば上書きせずに終了します。
 
 [WordPress で使う](#wordpress-で使う) · [コマンドで変換する](#コマンドで変換する) · [PHP から呼び出す](#php-から呼び出す) · [ソースからビルドする](#ソースからビルドする)
 
@@ -17,13 +17,13 @@ ctkimg は、JPEG や PNG を **WebP・AVIF・JPEG 2000・JPEG XR** に変換す
 
 | ダウンロード | 実行ファイル | 動作確認 |
 | --- | --- | --- |
-| [Linux x86_64（ZIP）](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases/download/v1.0.0/ctkimg-linux-x86_64.zip) | `ctkimg` | Ubuntu 24.04 で画像変換を確認 |
-| [Windows x64（ZIP）](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases/download/v1.0.0/ctkimg-windows-x86_64.zip) | `ctkimg.exe` | Windows 11・NTFS で画像変換を確認 |
-| [macOS 13 以降・Apple Silicon（ZIP）](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases/download/v1.0.0/ctkimg-macos-arm64.zip) | `ctkimg` | 試験用。実機未確認、Developer ID 署名・公証なし |
+| [Linux x86_64（ZIP）](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases/download/v1.0.1/ctkimg-linux-x86_64.zip) | `ctkimg` | Ubuntu 24.04 で画像変換を確認 |
+| [Windows x64（ZIP）](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases/download/v1.0.1/ctkimg-windows-x86_64.zip) | `ctkimg.exe` | Windows 11・NTFS で画像変換を確認 |
+| [macOS 13 以降・Apple Silicon（ZIP）](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases/download/v1.0.1/ctkimg-macos-arm64.zip) | `ctkimg` | 試験用。実機未確認、Developer ID 署名・公証なし |
 
 **WordPress で使う場合は、手元のパソコンではなく、サーバーの OS と CPU に合わせてください。** 例えば、Windows のパソコンから Linux x86_64 のレンタルサーバーを管理する場合は、Linux 用を選びます。不明な場合は、契約先のサーバー情報をご確認ください。
 
-GitHub の「Code → Download ZIP」と「Source code」は開発用のソースコードです。実行ファイルは上の表からダウンロードしてください。[SHA-256 一覧](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases/download/v1.0.0/SHA256SUMS.txt)で ZIP の内容が配布時と同じか照合できます。
+GitHub の「Code → Download ZIP」と「Source code」は開発用のソースコードです。実行ファイルは上の表からダウンロードしてください。[SHA-256 一覧](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases/download/v1.0.1/SHA256SUMS.txt)で ZIP の内容が配布時と同じか照合できます。
 
 ## WordPress で使う
 
@@ -77,16 +77,34 @@ GitHub の「Code → Download ZIP」と「Source code」は開発用のソー�
 
 ## 対応形式
 
-8 ビットの静止画を対象とします。変換後の画像には撮影日時、位置情報、解像度などのメタデータを引き継ぎません。アニメーションや HDR、色変換が必要な画像などは、意図と異なる画像を書き出さないようにエラーとする場合があります。
+8 ビットの静止画を対象とします。元画像に入っている情報（EXIF・XMP など）は変換後の画像に引き継ぎます（[画像の中の情報の引き継ぎ](#画像の中の情報の引き継ぎ)）。アニメーションや HDR、色変換が必要な画像などは、意図と異なる画像を書き出さないようにエラーとする場合があります。
 
 | 形式 | 読み込み | 書き出し | 主な条件 |
 | --- | --- | --- | --- |
 | JPEG | ○ | — | グレー、RGB、YCbCr。CMYK、MPO、ICC 付き、自動回転が必要な画像、EXIF で sRGB 以外や未校正を明示した画像は対象外 |
-| PNG | ○ | `.png` | 入力は 8 ビット以下。16 ビット、アニメーション、ICC・EXIF 付き、sRGB と異なる cHRM、cICP・mDCV・cLLI は対象外 |
-| WebP | ○ | `.webp` | 可逆・非可逆の静止画を読み込み、非可逆で出力。アニメーションや ICC・EXIF・XMP 付きは対象外 |
-| AVIF | ○ | `.avif` | 8 ビット、BT.709 原色、sRGB 伝達関数。色特性未指定、一部の行列係数、HDR、連続画像、回転・切り抜き指定、ICC・EXIF・XMP 付きは対象外 |
+| PNG | ○ | `.png` | 入力は 8 ビット以下。16 ビット、アニメーション、ICC 付き、EXIF の向きが回転なし以外の画像、sRGB と異なる cHRM、cICP・mDCV・cLLI は対象外 |
+| WebP | ○ | `.webp` | 可逆・非可逆の静止画を読み込み、非可逆で出力。アニメーション、ICC 付き、EXIF の向きが回転なし以外の画像は対象外 |
+| AVIF | ○ | `.avif` | 8 ビット、BT.709 原色、sRGB 伝達関数。色特性未指定、一部の行列係数、HDR、連続画像、回転・切り抜き指定、ICC 付きは対象外 |
 | JPEG 2000 | ○ | `.jp2` | JP2 コンテナの 8 ビット符号なし、等解像度の sRGB またはグレー。生の J2K、サブサンプリング、ICC 色変換は対象外 |
-| JPEG XR | ○ | `.jxr` | 8 ビットの RGB・RGBA・グレー。浮動小数点、CMYK、複数画像、回転指定、ICC・EXIF・XMP 付きは対象外 |
+| JPEG XR | ○ | `.jxr` | 8 ビットの RGB・RGBA・グレー。浮動小数点、CMYK、複数画像、回転指定、ICC 付きは対象外 |
+
+### 画像の中の情報の引き継ぎ
+
+元画像に入っている情報は、変換後の画像に引き継ぎます。撮影日時、カメラの機種、撮影場所（GPS）、撮影者、著作権表示、説明文などです。画素の内容は、情報の有無で変わりません。
+
+| 元画像に入っている情報 | 変換後の画像 |
+| --- | --- |
+| EXIF | そのまま格納します |
+| XMP | そのまま格納します |
+| IPTC（JPEG に入っている旧形式の記録） | 同じ意味の XMP の項目として格納します。XMP に同じ項目がある場合は、XMP の値を残します |
+| PNG の文字情報（Title、Author、Description、Copyright、Creation Time、Software、Source、Comment） | 同じ意味の XMP の項目として格納します |
+
+- **撮影場所も引き継ぎます。** 公開したくない場合は、変換の前に元画像から削除してください。
+- **向きの値は「回転なし」にそろえます。** 画素を表示どおりの向きで書き出すためです。JPEG・PNG・WebP で、EXIF の向きが回転なし以外の画像は対象外です。
+- **JPEG XR に格納できる EXIF は一部です。** 撮影情報（撮影日時・露出・レンズなど）、位置情報、メーカー、機種、ソフトウェア、更新日時、撮影者、著作権表示、画像の説明、評価などを格納します。サムネイル、解像度、JPEG の構造を表す項目は、JPEG XR の形式に格納先がないため引き継ぎません。XMP はそのまま格納します。
+- 次の情報は引き継ぎません。JPEG のコメント、複数の区画に分かれた XMP の 2 つ目以降（拡張 XMP）、IPTC のうち XMP に対応する項目がないもの、PNG の文字情報のうち Disclaimer・Warning と独自のキーワードです。PNG の Creation Time は、`2026-11-03` のように年月日で始まる場合に引き継ぎます。ICC プロファイル付きの画像は、これまでどおり対象外です。
+- 文字コードの指定がない IPTC は、UTF-8 として読めなければ Latin-1 として読みます。
+- 1 つの情報の大きさは 16 MiB までです。JPEG・PNG・WebP で EXIF を読み取れない画像は対象外です。
 
 ### ファイルと実行環境の制限
 
@@ -169,8 +187,8 @@ bash tools/build-cross.sh macos
 
 ## 使用ライブラリとライセンス
 
-画像の読み書きには libjpeg-turbo、libpng、zlib、libwebp、libavif、libaom、dav1d、OpenJPEG、jxrlib を使用しています。著作権表示と利用条件は、各 ZIP の `licenses/` と `THIRD-PARTY-NOTICES.txt` に収録しています。[リポジトリのライセンス資料](licenses/)と[追加の著作権表示・ライセンス原文](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases/download/v1.0.0/THIRD-PARTY-NOTICES.txt)は個別に確認できます。これらは各ライブラリの利用条件であり、ctkimg 本体のソースコード全体に適用されるものではありません。
+画像の読み書きには libjpeg-turbo、libpng、zlib、libwebp、libavif、libaom、dav1d、OpenJPEG、jxrlib を使用しています。著作権表示と利用条件は、各 ZIP の `licenses/` と `THIRD-PARTY-NOTICES.txt` に収録しています。[リポジトリのライセンス資料](licenses/)と[追加の著作権表示・ライセンス原文](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases/download/v1.0.1/THIRD-PARTY-NOTICES.txt)は個別に確認できます。これらは各ライブラリの利用条件であり、ctkimg 本体のソースコード全体に適用されるものではありません。
 
-Linux 用実行ファイルは GNU C Library（glibc）を静的にリンクしています。glibc とその利用には [GNU LGPL 2.1](licenses/LGPL-2.1) が適用されます。[対応ソースと再リンク用ファイル](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases/download/v1.0.0/ctkimg-linux-relink.zip)は、ライブラリを変更して再リンクするための開発者向け資料です。通常の画像変換には必要ありません。
+Linux 用実行ファイルは GNU C Library（glibc）を静的にリンクしています。glibc とその利用には [GNU LGPL 2.1](licenses/LGPL-2.1) が適用されます。[対応ソースと再リンク用ファイル](https://github.com/TsuyoshiKashiwazaki/cli-ctkimg/releases/download/v1.0.1/ctkimg-linux-relink.zip)は、ライブラリを変更して再リンクするための開発者向け資料です。通常の画像変換には必要ありません。
 
 This software is based in part on the work of the Independent JPEG Group.

@@ -43,7 +43,6 @@ int webp_read(const char *path, Img *out, char err[256]) {
         fail(err, "WebP: animation is not supported"); goto done;
     }
     if (flags & ICCP_FLAG) { fail(err, "WebP: ICC color profiles are not supported"); goto done; }
-    if (flags & (EXIF_FLAG | XMP_FLAG)) { fail(err, "WebP: EXIF/XMP metadata cannot be preserved"); goto done; }
     if (WebPGetFeatures(bytes, (size_t)length, &features) != VP8_STATUS_OK ||
         features.has_animation || features.width <= 0 || features.height <= 0 ||
         features.width > INT_MAX / 4) {

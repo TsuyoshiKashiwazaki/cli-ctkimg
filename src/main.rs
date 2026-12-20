@@ -1,3 +1,5 @@
+mod meta;
+
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -18,7 +20,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const VERSION: &str = "ctkimg 1.0.0";
+const VERSION: &str = "ctkimg 1.0.1";
 const HELP: &str = "ctkimg [--quality 1..100] [--] INPUT OUTPUT\nDetect input by content; select output by filename extension.\nInput: JPEG, PNG, WebP, AVIF, JP2, JPEG XR. Output: .webp .avif .jp2 .jxr .png\nStatic 8-bit images only. Default quality: 80; quality scales differ by format.\nExisting output is never overwritten. --formats lists supported formats.";
 const MAX_INPUT: u64 = 128 * 1024 * 1024;
 const MAX_PIXELS: u64 = 24_000_000;
@@ -41,6 +43,13 @@ extern "C" {
     fn watch_interrupts() -> c_int;
     fn cancel_signal() -> c_int;
     fn worker_input_header(out: *mut u8, len: u32) -> c_int;
+    fn ctk_meta_set(kind: c_int, data: *const u8, size: usize) -> c_int;
+    fn ctk_meta_get(kind: c_int, size: *mut usize) -> *const u8;
+    fn ctk_input_size(size: *mut u64) -> c_int;
+    fn ctk_input_read(offset: u64, out: *mut u8, size: usize) -> c_int;
+    fn ctk_output_size(size: *mut u64) -> c_int;
+    fn ctk_output_load(out: *mut u8, size: usize) -> c_int;
+    fn ctk_output_store(data: *const u8, size: usize) -> c_int;
     #[cfg(unix)]
     fn input_nonblocking_flag() -> c_int;
     #[cfg(windows)]
@@ -134,11 +143,10 @@ fn worker(dst: &OsStr, q: c_int, parent: u32, nonce: u64) -> Result<(), String> 
     if n < 0 || n as usize > header.len() {
         return Err("worker requires separate regular input and empty output files".into());
     }
-    let read = reader(classify(&header[..n as usize])?).ok_or("invalid input format")?;
-    let write = dst
-        .to_str()
-        .and_then(writer)
-        .ok_or("unsupported output format")?;
+    let source = classify(&header[..n as usize])?;
+    let read = reader(source).ok_or("invalid input format")?;
+    let target = dst.to_str().ok_or("unsupported output format")?;
+    let write = writer(target).ok_or("unsupported output format")?;
     let mut im = Img {
         w: 0,
         h: 0,
@@ -157,11 +165,65 @@ fn worker(dst: &OsStr, q: c_int, parent: u32, nonce: u64) -> Result<(), String> 
     {
         return Err("invalid image dimensions".into());
     }
+    let found = input_metadata(source)?;
+    if unsafe {
+        ctk_meta_set(0, found.exif.as_ptr(), found.exif.len()) == 0
+            || ctk_meta_set(1, found.xmp.as_ptr(), found.xmp.len()) == 0
+    } {
+        return Err("not enough memory for metadata".into());
+    }
     err.fill(0);
     if unsafe { write(std::ptr::null(), &im, q, err.as_mut_ptr().cast()) } == 0 {
         return Err(text(&err));
     }
+    let (width, height) = (im.w, im.h);
+    drop(im);
+    if matches!(target, "webp" | "png" | "jp2" | "jxr") && !(found.exif.is_empty() && found.xmp.is_empty()) {
+        let mut size = 0u64;
+        if unsafe { ctk_output_size(&mut size) } == 0 || size == 0 || size > MAX_INPUT {
+            return Err("cannot read the encoded image".into());
+        }
+        let mut encoded = vec![0u8; size as usize];
+        if unsafe { ctk_output_load(encoded.as_mut_ptr(), encoded.len()) } == 0 {
+            return Err("cannot read the encoded image".into());
+        }
+        let stored = meta::embed(target, encoded, &found, width, height)?;
+        if stored.len() as u64 > MAX_INPUT {
+            return Err("output exceeds 128 MiB; no output saved".into());
+        }
+        if unsafe { ctk_output_store(stored.as_ptr(), stored.len()) } == 0 {
+            return Err("cannot write metadata to the output".into());
+        }
+    }
     Ok(())
+}
+/// Gathers the metadata of the input image, ready to be stored in the output.
+fn input_metadata(source: &str) -> Result<meta::Meta, String> {
+    let mut raw = meta::Raw::default();
+    if source == "avif" {
+        // This decoder hands the blocks over itself.
+        for (kind, slot) in [(0, &mut raw.exif), (1, &mut raw.xmp)] {
+            let mut size = 0usize;
+            let data = unsafe { ctk_meta_get(kind, &mut size) };
+            if !data.is_null() && size > 0 {
+                *slot = unsafe { std::slice::from_raw_parts(data, size) }.to_vec();
+            }
+        }
+    } else {
+        let mut size = 0u64;
+        if unsafe { ctk_input_size(&mut size) } == 0 {
+            return Err("cannot read input metadata".into());
+        }
+        let mut read = |offset: u64, len: usize| -> Option<Vec<u8>> {
+            if len > meta::MAX_BLOCK || offset.checked_add(len as u64)? > size {
+                return None;
+            }
+            let mut buf = vec![0u8; len];
+            (unsafe { ctk_input_read(offset, buf.as_mut_ptr(), len) } != 0).then_some(buf)
+        };
+        raw = meta::collect(source, size, &mut read)?;
+    }
+    meta::normalize(raw, matches!(source, "jpeg" | "png" | "webp"))
 }
 struct Temp(PathBuf);
 impl Drop for Temp {

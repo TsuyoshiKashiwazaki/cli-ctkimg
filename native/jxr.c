@@ -79,7 +79,7 @@ int jxr_read(const char *path, Img *out, char err[256]) {
     s=jxr_open(path,"rb",NULL);
     if (!s) { snprintf(err,256,"Cannot open JPEG XR image"); goto done; }
     if (PKImageDecode_Create_WMP(&dec)!=WMP_errSuccess || dec->Initialize(dec,s)!=WMP_errSuccess) { snprintf(err,256,"Cannot open JPEG XR image"); goto done; }
-    if (dec->WMP.wmiDEMisc.uColorProfileByteCount || dec->WMP.wmiDEMisc.uEXIFMetadataByteCount || dec->WMP.wmiDEMisc.uXMPMetadataByteCount || dec->WMP.wmiI.oOrientation != O_NONE) { snprintf(err,256,"JPEG XR with color profile, EXIF/XMP or orientation is not supported"); goto done; }
+    if (dec->WMP.wmiDEMisc.uColorProfileByteCount || dec->WMP.wmiI.oOrientation != O_NONE) { snprintf(err,256,"JPEG XR with color profile or orientation is not supported"); goto done; }
     if (dec->GetPixelFormat(dec,&pf)!=WMP_errSuccess || dec->GetSize(dec,&w,&h)!=WMP_errSuccess || w<=0 || h<=0) { snprintf(err,256,"Invalid JPEG XR image"); goto done; }
     if (same(pf,GUID_PKPixelFormat8bppGray)) channels=1;
     else if (same(pf,GUID_PKPixelFormat24bppRGB)) channels=3;

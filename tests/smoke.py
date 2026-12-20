@@ -94,6 +94,160 @@ def check_input_metadata(d, png):
         assert digest(path)==before
     print('PASS: sRGB PNG preserved; P3, mDCV, cLLI and two-picture MPO rejected without output')
 
+XMP = (b'<?xpacket begin="\xef\xbb\xbf" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/">'
+       b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" '
+       b'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:tiff="http://ns.adobe.com/tiff/1.0/" tiff:Orientation="1">'
+       b'<dc:rights><rdf:Alt><rdf:li xml:lang="x-default">CTK rights marker</rdf:li></rdf:Alt></dc:rights>'
+       b'</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>')
+EXIF_TEXT = (b'CTK Works\0', b'CTK Model 7\0', b'Taro Yamada\0', b'(c) CTK\0', b'2026:11:03 10:15:30\0')
+GPS = (35, 1, 39, 1, 3096, 100)
+
+def exif_block(e, orientation=1):
+    def table(entries, base):
+        entries = sorted(entries)
+        size = 2 + 12*len(entries) + 4
+        out, extra = struct.pack(e+'H', len(entries)), b''
+        for tag, kind, count, data in entries:
+            if len(data) > 4:
+                field = struct.pack(e+'I', base + size + len(extra))
+                extra += data + b'\0'*(len(data) % 2)
+            else:
+                field = data.ljust(4, b'\0')
+            out += struct.pack(e+'HHI', tag, kind, count) + field
+        return out + struct.pack(e+'I', 0) + extra
+    text = lambda tag, value: (tag, 2, len(value), value)
+    short = lambda tag, value: (tag, 3, 1, struct.pack(e+'H', value))
+    link = lambda tag, offset: (tag, 4, 1, struct.pack(e+'I', offset))
+    first = [text(0x010f, EXIF_TEXT[0]), text(0x0110, EXIF_TEXT[1]), short(0x0112, orientation),
+             text(0x013b, EXIF_TEXT[2]), text(0x8298, EXIF_TEXT[3])]
+    photo_at = 8 + len(table(first + [link(0x8769, 0), link(0x8825, 0)], 8))
+    photo = table([text(0x9003, EXIF_TEXT[4]), short(0xa001, 1)], photo_at)
+    place_at = photo_at + len(photo)
+    place = table([text(1, b'N\0'), (2, 5, 3, struct.pack(e+'6I', *GPS))], place_at)
+    head = (b'II' if e == '<' else b'MM') + struct.pack(e+'HI', 42, 8)
+    return head + table(first + [link(0x8769, photo_at), link(0x8825, place_at)], 8) + photo + place
+
+def jpeg_segments(jpeg, *segments):
+    return jpeg[:2] + b''.join(b'\xff' + bytes([marker]) + struct.pack('>H', len(body)+2) + body
+                               for marker, body in segments) + jpeg[2:]
+
+def carried(data, exif=None):
+    """True when the XMP packet and the EXIF values are stored in an image."""
+    if XMP not in data:
+        return False
+    if exif is not None:
+        return exif in data
+    return all(value in data for value in EXIF_TEXT) and any(struct.pack(e+'6I', *GPS) in data for e in '<>')
+
+def check_metadata(d):
+    outputs = (*formats, 'png')
+    Image.new('RGB', (64, 48)).save(d/'bare.jpg', quality=92)
+    picture = Image.new('RGB', (64, 48))
+    picture.putdata([((x*4) % 256, (y*5) % 256, (x+y) % 256) for y in range(48) for x in range(64)])
+    picture.save(d/'plain.jpg', quality=92)
+    plain = (d/'plain.jpg').read_bytes()
+    app1 = lambda exif, xmp=XMP: ((0xe1, b'Exif\0\0'+exif), (0xe1, b'http://ns.adobe.com/xap/1.0/\0'+xmp))
+    for order, e in (('little', '<'), ('big', '>')):
+        exif = exif_block(e)
+        src = d/f'meta-{order}.jpg'
+        src.write_bytes(jpeg_segments(plain, *app1(exif)))
+        for fmt in outputs:
+            out, bare = d/f'meta-{order}.{fmt}', d/f'meta-none-{order}.{fmt}'
+            run(src, out)
+            run(d/'plain.jpg', bare)
+            stored = out.read_bytes()
+            assert carried(stored, None if fmt == 'jxr' else exif), (order, fmt)
+            assert not carried(bare.read_bytes()) and XMP not in bare.read_bytes(), fmt
+            run(out, d/'meta-a.png')
+            run(bare, d/'meta-b.png')
+            assert pixels(d/'meta-a.png').tobytes() == pixels(d/'meta-b.png').tobytes(), (order, fmt)
+            for again in outputs:
+                second = d/f'meta-{order}-{fmt}.{again}'
+                run(out, second)
+                assert carried(second.read_bytes()), (order, fmt, again)
+                second.unlink()
+            (d/'meta-a.png').unlink(); (d/'meta-b.png').unlink()
+    print('PASS: EXIF and XMP carried from JPEG to 5 formats and across 25 format pairs, both byte orders; pixels unchanged')
+
+    # Viewers rotate JPEG, PNG and WebP by the EXIF orientation: such inputs are refused.
+    # AVIF and JP2 viewers ignore it, so the value is reset for the upright pixels.
+    upright, turned = exif_block('<'), exif_block('<', 6)
+    assert len(upright) == len(turned)
+    png = (d/'meta-little.png').read_bytes()
+    assert png.count(upright) == 1
+    cases = {'png': png[:33] + chunk(b'eXIf', turned) + png[33:].replace(chunk(b'eXIf', upright), b''),
+             'webp': (d/'meta-little.webp').read_bytes().replace(upright, turned)}
+    for fmt, data in cases.items():
+        src = d/f'turned.{fmt}'
+        src.write_bytes(data)
+        response = run(src, d/'turned-out.avif', good=False)
+        assert b'Rotated EXIF orientation' in response.stderr and not (d/'turned-out.avif').exists(), (fmt, response.stderr)
+    for fmt in ('avif', 'jp2'):
+        src = d/f'turned.{fmt}'
+        data = (d/f'meta-little.{fmt}').read_bytes()
+        assert data.count(upright) == 1
+        src.write_bytes(data.replace(upright, turned))
+        out = d/f'turned-{fmt}.webp'
+        run(src, out)
+        assert carried(out.read_bytes(), upright) and turned not in out.read_bytes(), fmt
+    src = d/'xmp-turned.jpg'
+    src.write_bytes(jpeg_segments(plain, (0xe1, b'http://ns.adobe.com/xap/1.0/\0' + XMP.replace(b'Orientation="1"', b'Orientation="6"'))))
+    run(src, d/'xmp-turned.webp')
+    assert XMP in (d/'xmp-turned.webp').read_bytes()
+    # Text without its terminator is completed, so that JPEG XR readers accept the image.
+    (d/'open-text.jpg').write_bytes(jpeg_segments(plain, (0xe1, b'Exif\0\0' + upright.replace(EXIF_TEXT[0], b'CTK WorksX'))))
+    run(d/'open-text.jpg', d/'open-text.jxr')
+    assert b'CTK WorksX\0' in (d/'open-text.jxr').read_bytes()
+    run(d/'open-text.jxr', d/'open-text.webp')
+    assert b'CTK WorksX\0' in (d/'open-text.webp').read_bytes() and EXIF_TEXT[4] in (d/'open-text.webp').read_bytes()
+    broken = d/'broken-exif.png'
+    broken.write_bytes(png[:33] + chunk(b'eXIf', b'not a TIFF header') + png[33:].replace(chunk(b'eXIf', upright), b''))
+    response = run(broken, d/'broken-exif.webp', good=False)
+    assert b'Malformed EXIF' in response.stderr and not (d/'broken-exif.webp').exists()
+    # JP2 viewers do not read the orientation, so an unreadable block is kept as it is.
+    unreadable = b'XX' + upright[2:]
+    (d/'unreadable-exif.jp2').write_bytes((d/'meta-little.jp2').read_bytes().replace(upright, unreadable))
+    run(d/'unreadable-exif.jp2', d/'unreadable-exif.webp')
+    assert unreadable in (d/'unreadable-exif.webp').read_bytes() and XMP in (d/'unreadable-exif.webp').read_bytes()
+    run(d/'unreadable-exif.jp2', d/'unreadable-exif.jxr')
+    run(d/'unreadable-exif.jxr', d/'unreadable-exif.png')
+    assert XMP in (d/'unreadable-exif.png').read_bytes()
+    odd = b'<?xpacket begin=""?>not an RDF packet<?xpacket end="w"?>'
+    (d/'odd-xmp.jpg').write_bytes(jpeg_segments(plain, (0xe1, b'http://ns.adobe.com/xap/1.0/\0' + odd)))
+    for fmt in outputs:
+        run(d/'odd-xmp.jpg', d/f'odd-xmp.{fmt}')
+        assert odd in (d/f'odd-xmp.{fmt}').read_bytes(), fmt
+    print('PASS: rotated PNG and WebP refused; AVIF, JP2 and XMP orientation reset; malformed EXIF refused without output')
+
+    # IPTC records and PNG text have no place in the output formats; they are stored as XMP.
+    dataset = lambda record, number, value: b'\x1c' + bytes([record, number]) + struct.pack('>H', len(value)) + value
+    title, city = '祭りの写真'.encode(), '新潟市'.encode()
+    iim = (dataset(1, 90, b'\x1b%G') + dataset(2, 5, title) + dataset(2, 80, b'IIM Creator') + dataset(2, 90, city) + dataset(2, 116, b'IIM rights') +
+           dataset(2, 4, b'Feature') + dataset(2, 12, b'IPTC:15000000:Sport') + dataset(2, 20, b'Extra category') + dataset(2, 65, b'CTK Program'))
+    resource = b'Photoshop 3.0\0' + b'8BIM\x04\x04\0\0' + struct.pack('>I', len(iim)) + iim + b'\0'*(len(iim) % 2)
+    (d/'iim.jpg').write_bytes(jpeg_segments(plain, (0xed, resource)))
+    (d/'iim-xmp.jpg').write_bytes(jpeg_segments(plain, app1(b'')[1], (0xed, resource)))
+    for fmt in outputs:
+        run(d/'iim.jpg', d/f'iim.{fmt}')
+        stored = (d/f'iim.{fmt}').read_bytes()
+        for value in (b'<dc:title>', title, b'IIM Creator', b'<photoshop:City>' + city, b'IIM rights', b'<Iptc4xmpCore:IntellectualGenre>Feature',
+                      b'<rdf:li>15000000</rdf:li>', b'<rdf:li>Extra category</rdf:li>', b'<xmp:CreatorTool>CTK Program'):
+            assert value in stored, (fmt, value)
+        run(d/'iim-xmp.jpg', d/f'iim-xmp.{fmt}')
+        stored = (d/f'iim-xmp.{fmt}').read_bytes()
+        assert b'CTK rights marker' in stored and title in stored and b'IIM rights' not in stored, fmt
+    source = (d/'meta-none-little.png').read_bytes()
+    text = (chunk(b'tEXt', b'Author\0CTK Author') + chunk(b'iTXt', b'Title\0\0\0\0\0' + title) +
+            chunk(b'zTXt', b'Copyright\0\0' + zlib.compress(b'CTK text rights')) +
+            chunk(b'tEXt', b'Software\0CTK Paint') + chunk(b'tEXt', b'Creation Time\x002026-11-03 10:15:30'))
+    (d/'text.png').write_bytes(source[:33] + text + source[33:])
+    for fmt in outputs:
+        run(d/'text.png', d/f'text-out.{fmt}')
+        stored = (d/f'text-out.{fmt}').read_bytes()
+        for value in (b'<dc:creator>', b'CTK Author', title, b'CTK text rights', b'<xmp:CreatorTool>CTK Paint', b'<xmp:CreateDate>2026-11-03T10:15:30'):
+            assert value in stored, (fmt, value)
+    print('PASS: IPTC records and PNG text stored as XMP in 5 formats; existing XMP values kept')
+
 def check_interrupt(d):
     src = d/'interrupt.png'
     Image.new('RGB',(1536,1024),(127,64,31)).save(src)
@@ -187,6 +341,7 @@ def suite(d):
     image.save(png)
     orig = digest(png)
     check_input_metadata(d, png)
+    check_metadata(d)
     check_interrupt(d)
     files = {fmt: d/f'first.{fmt}' for fmt in formats}
     for fmt, path in files.items():
